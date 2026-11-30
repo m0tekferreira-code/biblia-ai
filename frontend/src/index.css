@@ -32,9 +32,22 @@
   }
 }
 
+/* Mobile: remove tap highlight e previne zoom duplo */
 * {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   scrollbar-width: thin;
   scrollbar-color: #e5e7eb transparent;
+}
+
+/* Safe area para notch e barra de início do iOS */
+body {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Scroll suave nativo no iOS */
+.overflow-auto, main {
+  -webkit-overflow-scrolling: touch;
 }
 
 .dark * {

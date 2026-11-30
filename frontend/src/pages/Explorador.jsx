@@ -1,21 +1,21 @@
 import { useState, useEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Search, BookOpen, Sparkles, Languages, Loader2, AlertCircle, List, RefreshCw } from 'lucide-react'
+import {
+  Search, BookOpen, Sparkles, Languages, Loader2,
+  AlertCircle, List, RefreshCw, ArrowLeft,
+} from 'lucide-react'
 import Markdown from 'react-markdown'
-import { searchVerses, getVerse, compareTranslations, getChapter } from '../api'
-import { chatStream } from '../api'
+import { searchVerses, getVerse, compareTranslations, getChapter, chatStream } from '../api'
 
 const VERSOES = ['ARA', 'ACF', 'NVI', 'KJV']
 const TABS = [
-  { id: 'explicacao', icon: Sparkles,   label: 'Explicação IA' },
-  { id: 'capitulo',   icon: List,       label: 'Capítulo'      },
-  { id: 'traducoes',  icon: Languages,  label: 'Traduções'     },
+  { id: 'explicacao', icon: Sparkles,  label: 'Explicação' },
+  { id: 'capitulo',   icon: List,      label: 'Capítulo'   },
+  { id: 'traducoes',  icon: Languages, label: 'Traduções'  },
 ]
 
-// ── Mapa de nomes/abreviações → livro_abrev do banco ─────────────────────────
-// Fonte: SELECT livro_abrev, livro FROM versiculo GROUP BY 1,2 ORDER BY 1
+// ── Mapa livro → abrev do banco ───────────────────────────────────────────────
 const BOOK_MAP = {
-  // abreviações canônicas (passthrough)
   gn:'gn',ex:'ex',lv:'lv',nm:'nm',dt:'dt',js:'js',jz:'jz',rt:'rt',
   '1sm':'1sm','2sm':'2sm','1rs':'1rs','2rs':'2rs','1cr':'1cr','2cr':'2cr',
   ed:'ed',ne:'ne',et:'et','jó':'jó',sl:'sl',pv:'pv',ec:'ec',ct:'ct',
@@ -26,21 +26,17 @@ const BOOK_MAP = {
   '1ts':'1ts','2ts':'2ts','1tm':'1tm','2tm':'2tm',tt:'tt',fm:'fm',
   hb:'hb',tg:'tg','1pe':'1pe','2pe':'2pe',
   '1jo':'1jo','2jo':'2jo','3jo':'3jo',jd:'jd',ap:'ap',
-  // aliases sem acento / nomes completos
   genesis:'gn',exodo:'ex',levitico:'lv',numeros:'nm',deuteronomio:'dt',
   josue:'js',juizes:'jz',rute:'rt',
   '1samuel':'1sm','2samuel':'2sm','1reis':'1rs','2reis':'2rs',
   '1cronicas':'1cr','2cronicas':'2cr',esdras:'ed',neemias:'ne',ester:'et',
-  jo_:'jó',  // "jó" sem acento: raramente necessário
   salmos:'sl',salmo:'sl',proverbios:'pv',eclesiastes:'ec',
   cantico:'ct',cantares:'ct',isaias:'is',jeremias:'jr',
   lamentacoes:'lm',ezequiel:'ez',daniel:'dn',oseias:'os',joel:'jl',
   amos:'am',obadias:'ob',jonas:'jn',miqueias:'mq',naum:'na',
   habacuque:'hc',sofonias:'sf',ageu:'ag',zacarias:'zc',malaquias:'ml',
-  mateus:'mt',marcos:'mc',mr:'mc',lucas:'lc',
-  joao:'jo',  // João (NT) sem acento
-  at:'atos',
-  romanos:'rm',ro:'rm',
+  mateus:'mt',marcos:'mc',mr:'mc',lucas:'lc',joao:'jo',
+  at:'atos',romanos:'rm',ro:'rm',
   '1corintios':'1co','2corintios':'2co',
   galatas:'gl',efesios:'ef',filipenses:'fp',colossenses:'cl',
   '1tessalonicenses':'1ts','2tessalonicenses':'2ts',
@@ -49,29 +45,22 @@ const BOOK_MAP = {
   '1joao':'1jo','2joao':'2jo','3joao':'3jo',judas:'jd',apocalipse:'ap',
 }
 
-// Normaliza e resolve o nome do livro para livro_abrev
 function resolveBook(raw) {
   const clean = raw.trim().replace(/\s+/g, '').toLowerCase()
   if (BOOK_MAP[clean]) return BOOK_MAP[clean]
-  // Tenta sem acentos
   const noAcc = clean.normalize('NFD').replace(/[̀-ͯ]/g, '')
   return BOOK_MAP[noAcc] || clean
 }
 
-// ── Detecta referência direta: "Mateus 6:25", "Jo 3:16", "1Co 15,1" ─────────
 function parseRef(q) {
   const m = q.trim().match(
     /^(\d?\s*[a-záéíóúãõçñA-ZÁÉÍÓÚÃÕÇÑ]+(?:\s+[a-záéíóúãõçñA-ZÁÉÍÓÚÃÕÇÑ]+)?)\s+(\d+)[:\.,](\d+)/i
   )
   if (!m) return null
-  return {
-    livro: resolveBook(m[1]),
-    cap: parseInt(m[2]),
-    ver: parseInt(m[3]),
-  }
+  return { livro: resolveBook(m[1]), cap: parseInt(m[2]), ver: parseInt(m[3]) }
 }
 
-// ── Markdown para a explicação ────────────────────────────────────────────────
+// ── Markdown ──────────────────────────────────────────────────────────────────
 const MD = {
   p:          ({ children }) => <p className="mb-2 last:mb-0 leading-relaxed">{children}</p>,
   strong:     ({ children }) => <strong className="font-semibold text-gray-900 dark:text-white">{children}</strong>,
@@ -87,58 +76,40 @@ const MD = {
   hr:         () => <hr className="border-gray-200 dark:border-zinc-700 my-3" />,
 }
 
-// ── Componentes auxiliares ────────────────────────────────────────────────────
-function EmptyState() {
-  return (
-    <div className="flex flex-col items-center justify-center h-full text-center p-10">
-      <div className="w-14 h-14 gradient-bg rounded-2xl flex items-center justify-center mb-4 opacity-80">
-        <BookOpen className="w-7 h-7 text-white" />
-      </div>
-      <p className="text-sm font-semibold text-gray-900 dark:text-white mb-1">Explorador Bíblico</p>
-      <p className="text-xs text-gray-400 dark:text-zinc-500 max-w-xs leading-relaxed">
-        Busque por tema, palavra ou referência direta.<br />
-        <span className="text-purple-500 dark:text-purple-400">Ex: "amor", "João 3:16", "perdão"</span>
-      </p>
-    </div>
-  )
-}
-
 // ── Página ────────────────────────────────────────────────────────────────────
 export default function Explorador() {
   const [sp] = useSearchParams()
 
-  // Busca
-  const [query,     setQuery]     = useState(sp.get('q') || '')
-  const [versao,    setVersao]    = useState('ARA')
-  const [results,   setResults]   = useState([])
-  const [searching, setSearching] = useState(false)
-  const [err,       setErr]       = useState('')
+  const [query,       setQuery]     = useState(sp.get('q') || '')
+  const [versao,      setVersao]    = useState('ARA')
+  const [results,     setResults]   = useState([])
+  const [searching,   setSearching] = useState(false)
+  const [err,         setErr]       = useState('')
 
-  // Versículo selecionado
-  const [selected,     setSelected]  = useState(null)
-  const [verse,        setVerse]     = useState(null)
-  const [loadingVerse, setLV]        = useState(false)
-  const [tab,          setTab]       = useState('explicacao')
+  const [selected,    setSelected]  = useState(null)
+  const [verse,       setVerse]     = useState(null)
+  const [loadingVerse,setLV]        = useState(false)
+  const [tab,         setTab]       = useState('explicacao')
 
-  // Explicação IA (streaming)
-  const [expl,         setExpl]      = useState('')
-  const [loadingExpl,  setLE]        = useState(false)
-  const [streamingExpl,setSE]        = useState(false)
-  const explCancelRef                = useRef(false)
+  const [expl,        setExpl]      = useState('')
+  const [loadingExpl, setLE]        = useState(false)
+  const [streamingExpl,setSE]       = useState(false)
+  const explCancelRef               = useRef(false)
 
-  // Capítulo
   const [chapter,     setChapter]   = useState([])
   const [loadingCap,  setLC]        = useState(false)
 
-  // Traduções
   const [trans,       setTrans]     = useState(null)
   const [loadingTrans,setLT]        = useState(false)
 
-  const verseRefs = useRef({})  // para scroll automático no capítulo
+  // Mobile: 'search' mostra a coluna de busca; 'detail' mostra o conteúdo
+  const [mobileView,  setMobileView] = useState('search')
+
+  const verseRefs  = useRef({})
+  const detailTopRef = useRef(null)
 
   useEffect(() => { if (sp.get('q')) doSearch(sp.get('q')) }, [])
 
-  // Scroll para o versículo destacado quando o capítulo carrega
   useEffect(() => {
     if (tab === 'capitulo' && selected && chapter.length > 0) {
       const key = selected.versiculo
@@ -149,8 +120,6 @@ export default function Explorador() {
   // ── Busca ─────────────────────────────────────────────────────────────────
   async function doSearch(q = query) {
     if (!q.trim()) return
-
-    // Tenta referência direta antes de fazer busca semântica
     const ref = parseRef(q)
     if (ref) {
       setSearching(true); setErr('')
@@ -165,7 +134,6 @@ export default function Explorador() {
         }
       } catch {}
     }
-
     setSearching(true); setResults([]); setErr('')
     try {
       const d = await searchVerses(q, versao)
@@ -178,7 +146,7 @@ export default function Explorador() {
 
   // ── Seleciona versículo ───────────────────────────────────────────────────
   async function selectVerse(r) {
-    explCancelRef.current = true  // cancela explicação anterior
+    explCancelRef.current = true
     setSelected(r)
     setVerse(null)
     setExpl(''); setSE(false)
@@ -186,35 +154,34 @@ export default function Explorador() {
     setChapter([])
     setTab('explicacao')
     setLV(true)
+    setMobileView('detail')   // ← muda para tela de detalhe no mobile
+    detailTopRef.current?.scrollIntoView()  // scroll para o topo do detalhe
 
     try {
       const d = await getVerse(r.livro_abrev, r.capitulo, r.versiculo, versao)
       setVerse(d)
     } catch { setVerse({ texto: r.texto }) }
     setLV(false)
-
     loadExpl(r)
   }
 
-  // ── Explicação IA com streaming ───────────────────────────────────────────
+  function goBack() {
+    setMobileView('search')
+    explCancelRef.current = true
+  }
+
+  // ── Explicação IA ─────────────────────────────────────────────────────────
   async function loadExpl(r = selected) {
     if (!r) return
     explCancelRef.current = false
-
     setLE(true); setSE(false); setExpl('')
-
     const ref = `${r.livro_abrev} ${r.capitulo}:${r.versiculo} (${versao})`
-    const messages = [{
-      role: 'user',
-      content: `Explique a passagem ${ref}. Use markdown para formatar a resposta.`,
-    }]
-
+    const messages = [{ role: 'user', content: `Explique a passagem ${ref}. Use markdown para formatar a resposta.` }]
     try {
       await chatStream(messages, (chunk) => {
         if (explCancelRef.current) return
         setExpl(prev => prev + chunk)
-        setLE(false)
-        setSE(true)
+        setLE(false); setSE(true)
       })
     } catch {
       if (!explCancelRef.current) setExpl('Não foi possível gerar a explicação.')
@@ -223,7 +190,6 @@ export default function Explorador() {
     setLE(false)
   }
 
-  // ── Capítulo ──────────────────────────────────────────────────────────────
   async function loadChapter(r = selected) {
     if (!r || chapter.length > 0) return
     setLC(true)
@@ -234,7 +200,6 @@ export default function Explorador() {
     setLC(false)
   }
 
-  // ── Traduções ─────────────────────────────────────────────────────────────
   async function loadTrans(r = selected) {
     if (!r || trans) return
     setLT(true)
@@ -258,25 +223,34 @@ export default function Explorador() {
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <div className="flex h-full">
+    <div className="flex flex-col md:flex-row flex-1 md:overflow-hidden">
 
-      {/* ═══ Painel esquerdo: busca + resultados ═══ */}
-      <div className="w-72 shrink-0 border-r border-gray-200 dark:border-zinc-800 flex flex-col bg-white dark:bg-zinc-950">
+      {/* ══════════════════════════════════════════════════════════════════════
+          PAINEL ESQUERDO — busca + resultados
+          Mobile: tela inteira (escondida quando mobileView==='detail')
+          Desktop: coluna fixa 288px
+      ══════════════════════════════════════════════════════════════════════ */}
+      <div className={`
+        ${mobileView === 'detail' ? 'hidden md:flex' : 'flex'}
+        flex-col w-full md:w-72 md:shrink-0
+        border-b md:border-b-0 md:border-r border-gray-200 dark:border-zinc-800
+        bg-white dark:bg-zinc-950
+      `}>
 
-        {/* Barra de busca */}
-        <div className="p-3 border-b border-gray-100 dark:border-zinc-800 space-y-2">
+        {/* Barra de busca — sticky no mobile */}
+        <div className="sticky top-0 z-10 p-3 border-b border-gray-100 dark:border-zinc-800 space-y-2 bg-white dark:bg-zinc-950">
           <form onSubmit={e => { e.preventDefault(); doSearch() }} className="flex gap-2">
             <input
               value={query}
               onChange={e => setQuery(e.target.value)}
               placeholder="Passagem, tema ou Jo 3:16…"
-              className="flex-1 min-w-0 px-3 py-2 text-sm bg-gray-100 dark:bg-zinc-800 rounded-xl border-0 focus:outline-none focus:ring-2 focus:ring-purple-400 dark:text-white placeholder-gray-400 dark:placeholder-zinc-500"
+              className="flex-1 min-w-0 px-3 py-2.5 text-sm bg-gray-100 dark:bg-zinc-800 rounded-xl border-0 focus:outline-none focus:ring-2 focus:ring-purple-400 dark:text-white placeholder-gray-400 dark:placeholder-zinc-500"
             />
             <button
               type="submit"
-              className="p-2 gradient-bg rounded-xl text-white shrink-0 disabled:opacity-50"
               disabled={searching}
               aria-label="Buscar"
+              className="p-2.5 gradient-bg rounded-xl text-white shrink-0 disabled:opacity-50"
             >
               {searching
                 ? <Loader2 className="w-4 h-4 animate-spin" />
@@ -284,16 +258,15 @@ export default function Explorador() {
             </button>
           </form>
 
-          {/* Versão */}
           <div className="flex gap-1.5">
             {VERSOES.map(v => (
               <button
                 key={v}
                 onClick={() => setVersao(v)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors ${
+                className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
                   versao === v
                     ? 'gradient-bg text-white'
-                    : 'bg-gray-100 dark:bg-zinc-800 text-gray-500 dark:text-zinc-400 hover:bg-gray-200 dark:hover:bg-zinc-700'
+                    : 'bg-gray-100 dark:bg-zinc-800 text-gray-500 dark:text-zinc-400'
                 }`}
               >
                 {v}
@@ -302,20 +275,24 @@ export default function Explorador() {
           </div>
         </div>
 
-        {/* Lista de resultados */}
-        <div className="flex-1 overflow-auto p-2">
+        {/* Resultados */}
+        <div className="md:flex-1 md:overflow-auto p-2 pb-4">
           {err && (
             <div className="flex items-center gap-2 p-3 text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 rounded-xl m-1">
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              {err}
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />{err}
             </div>
           )}
 
           {results.length === 0 && !searching && !err && (
-            <div className="text-center py-10 px-4">
-              <BookOpen className="w-8 h-8 mx-auto mb-2 text-gray-200 dark:text-zinc-700" />
-              <p className="text-xs text-gray-400 dark:text-zinc-500">Busque por tema, passagem ou palavra</p>
-              <p className="text-xs text-gray-300 dark:text-zinc-600 mt-1">Ex: amor, João 3:16, fé</p>
+            <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
+              <div className="w-14 h-14 gradient-bg rounded-2xl flex items-center justify-center mb-4 opacity-70">
+                <BookOpen className="w-7 h-7 text-white" />
+              </div>
+              <p className="text-sm font-semibold text-gray-700 dark:text-zinc-300 mb-1">Explorador Bíblico</p>
+              <p className="text-xs text-gray-400 dark:text-zinc-500 leading-relaxed">
+                Busque por tema, passagem ou palavra<br />
+                <span className="text-purple-500 dark:text-purple-400">Ex: "amor", "João 3:16", "perdão"</span>
+              </p>
             </div>
           )}
 
@@ -323,10 +300,10 @@ export default function Explorador() {
             <button
               key={i}
               onClick={() => selectVerse(r)}
-              className={`w-full text-left p-3 rounded-xl mb-1 transition-colors ${
+              className={`w-full text-left p-3 rounded-xl mb-1 transition-colors active:scale-[0.98] ${
                 isActive(r)
                   ? 'bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800/60'
-                  : 'hover:bg-gray-50 dark:hover:bg-zinc-800/50'
+                  : 'hover:bg-gray-50 dark:hover:bg-zinc-800/50 border border-transparent'
               }`}
             >
               <div className="flex items-center justify-between mb-1">
@@ -345,54 +322,89 @@ export default function Explorador() {
         </div>
       </div>
 
-      {/* ═══ Painel direito: conteúdo ═══ */}
-      <div className="flex-1 overflow-auto bg-gray-50 dark:bg-zinc-950">
+      {/* ══════════════════════════════════════════════════════════════════════
+          PAINEL DIREITO — detalhe do versículo
+          Mobile: tela inteira (escondida quando mobileView==='search')
+          Desktop: área principal flex-1
+      ══════════════════════════════════════════════════════════════════════ */}
+      <div
+        ref={detailTopRef}
+        className={`
+          ${mobileView === 'search' ? 'hidden md:flex' : 'flex'}
+          md:flex flex-col flex-1 md:overflow-auto bg-gray-50 dark:bg-zinc-950
+        `}
+      >
 
-        {/* Loading do versículo */}
+        {/* ── Barra de voltar (mobile only) ── */}
+        <div className="md:hidden sticky top-0 z-10 flex items-center gap-3 px-4 py-3 bg-white dark:bg-zinc-950 border-b border-gray-200 dark:border-zinc-800 shrink-0">
+          <button
+            onClick={goBack}
+            className="flex items-center gap-1.5 text-sm font-medium text-purple-600 dark:text-purple-400 -ml-1 py-1 px-2 rounded-lg hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Resultados
+          </button>
+          {selected && (
+            <span className="text-xs font-semibold text-gray-500 dark:text-zinc-400 truncate">
+              {selected.livro} {selected.capitulo}:{selected.versiculo}
+            </span>
+          )}
+        </div>
+
+        {/* ── Conteúdo ── */}
         {loadingVerse && (
-          <div className="flex items-center justify-center h-full">
+          <div className="flex items-center justify-center flex-1 py-16">
             <Loader2 className="w-6 h-6 animate-spin text-purple-500" />
           </div>
         )}
 
-        {/* Estado vazio */}
-        {!loadingVerse && !selected && <EmptyState />}
+        {!loadingVerse && !selected && (
+          <div className="hidden md:flex flex-col items-center justify-center flex-1 text-center p-10">
+            <div className="w-14 h-14 gradient-bg rounded-2xl flex items-center justify-center mb-4 opacity-80">
+              <BookOpen className="w-7 h-7 text-white" />
+            </div>
+            <p className="text-sm font-semibold text-gray-900 dark:text-white mb-1">Explorador Bíblico</p>
+            <p className="text-xs text-gray-400 dark:text-zinc-500 max-w-xs leading-relaxed">
+              Busque por tema, palavra ou referência.<br />
+              <span className="text-purple-500 dark:text-purple-400">Ex: "amor", "João 3:16"</span>
+            </p>
+          </div>
+        )}
 
-        {/* Conteúdo do versículo */}
         {!loadingVerse && selected && (
-          <div className="max-w-2xl mx-auto px-8 py-8">
+          <div className="max-w-2xl mx-auto w-full px-4 py-5 md:px-8 md:py-8">
 
-            {/* ── Cabeçalho da passagem ── */}
-            <div className="mb-6">
+            {/* Cabeçalho da passagem */}
+            <div className="mb-5">
               <span className="text-xs font-semibold text-purple-600 dark:text-purple-400 uppercase tracking-wider block mb-2">
                 {selected.livro} {selected.capitulo}:{selected.versiculo} · {versao}
               </span>
-              <blockquote className="text-xl font-medium text-gray-900 dark:text-white leading-relaxed pl-4 border-l-[3px] border-purple-400">
+              <blockquote className="text-lg md:text-xl font-medium text-gray-900 dark:text-white leading-relaxed pl-4 border-l-[3px] border-purple-400">
                 {verse?.texto || selected.texto}
               </blockquote>
             </div>
 
-            {/* ── Tabs ── */}
-            <div className="border-b border-gray-200 dark:border-zinc-800 mb-6">
+            {/* Tabs */}
+            <div className="border-b border-gray-200 dark:border-zinc-800 mb-5">
               <div className="flex">
                 {TABS.map(({ id, icon: Icon, label }) => (
                   <button
                     key={id}
                     onClick={() => switchTab(id)}
-                    className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
+                    className={`flex flex-1 md:flex-none items-center justify-center md:justify-start gap-1.5 px-3 md:px-4 py-2.5 text-xs md:text-sm font-medium border-b-2 transition-colors -mb-px ${
                       tab === id
                         ? 'border-purple-500 text-purple-600 dark:text-purple-400'
                         : 'border-transparent text-gray-500 dark:text-zinc-500 hover:text-gray-700 dark:hover:text-zinc-300'
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5" />
-                    {label}
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{label}</span>
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* ── Tab: Explicação IA ── */}
+            {/* Tab: Explicação IA */}
             {tab === 'explicacao' && (
               <div>
                 {loadingExpl && (
@@ -401,37 +413,31 @@ export default function Explorador() {
                     Consultando passagem…
                   </div>
                 )}
-
                 {!loadingExpl && expl && (
                   <div className="text-sm text-gray-700 dark:text-zinc-300">
-                    <Markdown components={MD}>
-                      {streamingExpl ? expl + '▌' : expl}
-                    </Markdown>
+                    <Markdown components={MD}>{streamingExpl ? expl + '▌' : expl}</Markdown>
                     {!streamingExpl && (
                       <button
                         onClick={() => loadExpl()}
                         className="mt-4 flex items-center gap-1.5 text-xs text-gray-400 dark:text-zinc-500 hover:text-purple-500 dark:hover:text-purple-400 transition-colors"
                       >
-                        <RefreshCw className="w-3 h-3" />
-                        Regerar
+                        <RefreshCw className="w-3 h-3" /> Regerar
                       </button>
                     )}
                   </div>
                 )}
-
                 {!loadingExpl && !expl && (
                   <button
                     onClick={() => loadExpl()}
                     className="flex items-center gap-2 px-4 py-2.5 gradient-bg text-white rounded-xl text-sm font-medium"
                   >
-                    <Sparkles className="w-4 h-4" />
-                    Explicar com IA
+                    <Sparkles className="w-4 h-4" /> Explicar com IA
                   </button>
                 )}
               </div>
             )}
 
-            {/* ── Tab: Capítulo ── */}
+            {/* Tab: Capítulo */}
             {tab === 'capitulo' && (
               <div>
                 {loadingCap && (
@@ -440,9 +446,8 @@ export default function Explorador() {
                     Carregando capítulo…
                   </div>
                 )}
-
                 {!loadingCap && chapter.length > 0 && (
-                  <div className="space-y-1">
+                  <div className="space-y-0.5">
                     {chapter.map((v) => {
                       const isHere = v.versiculo === selected?.versiculo
                       return (
@@ -450,21 +455,19 @@ export default function Explorador() {
                           key={v.versiculo}
                           ref={el => verseRefs.current[v.versiculo] = el}
                           onClick={() => selectVerse({ ...v, livro_abrev: selected.livro_abrev })}
-                          className={`flex gap-3 px-3 py-2 rounded-xl cursor-pointer transition-colors group ${
+                          className={`flex gap-3 px-3 py-2.5 rounded-xl cursor-pointer transition-colors ${
                             isHere
                               ? 'bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800/50'
-                              : 'hover:bg-white dark:hover:bg-zinc-900'
+                              : 'hover:bg-white dark:hover:bg-zinc-900 active:bg-purple-50 dark:active:bg-purple-900/10'
                           }`}
                         >
                           <span className={`text-xs font-bold mt-0.5 w-6 shrink-0 text-right tabular-nums ${
-                            isHere ? 'text-purple-500' : 'text-gray-300 dark:text-zinc-600 group-hover:text-purple-400'
+                            isHere ? 'text-purple-500' : 'text-gray-300 dark:text-zinc-600'
                           }`}>
                             {v.versiculo}
                           </span>
                           <p className={`text-sm leading-relaxed ${
-                            isHere
-                              ? 'text-gray-900 dark:text-white font-medium'
-                              : 'text-gray-600 dark:text-zinc-400'
+                            isHere ? 'text-gray-900 dark:text-white font-medium' : 'text-gray-600 dark:text-zinc-400'
                           }`}>
                             {v.texto}
                           </p>
@@ -473,14 +476,13 @@ export default function Explorador() {
                     })}
                   </div>
                 )}
-
                 {!loadingCap && chapter.length === 0 && (
                   <p className="text-sm text-gray-400 dark:text-zinc-500">Capítulo não disponível.</p>
                 )}
               </div>
             )}
 
-            {/* ── Tab: Traduções ── */}
+            {/* Tab: Traduções */}
             {tab === 'traducoes' && (
               <div>
                 {loadingTrans && (
@@ -489,7 +491,6 @@ export default function Explorador() {
                     Carregando traduções…
                   </div>
                 )}
-
                 {!loadingTrans && trans && trans.length > 0 && (
                   <div className="space-y-3">
                     {trans.map((t) => (
@@ -504,9 +505,7 @@ export default function Explorador() {
                         <div className="flex items-center justify-between mb-2">
                           <span className={`text-xs font-bold ${
                             t.versao === versao ? 'text-purple-600 dark:text-purple-400' : 'text-gray-500 dark:text-zinc-400'
-                          }`}>
-                            {t.versao}
-                          </span>
+                          }`}>{t.versao}</span>
                           {t.versao === versao && (
                             <span className="text-[10px] text-purple-500 dark:text-purple-400 bg-purple-100 dark:bg-purple-900/40 px-1.5 py-0.5 rounded-md font-medium">
                               atual
@@ -518,9 +517,8 @@ export default function Explorador() {
                     ))}
                   </div>
                 )}
-
                 {!loadingTrans && trans && trans.length === 0 && (
-                  <p className="text-sm text-gray-400 dark:text-zinc-500">Traduções não disponíveis para este versículo.</p>
+                  <p className="text-sm text-gray-400 dark:text-zinc-500">Traduções não disponíveis.</p>
                 )}
               </div>
             )}

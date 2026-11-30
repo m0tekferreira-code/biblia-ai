@@ -1,0 +1,37 @@
+{
+  "name": "Bíblia.AI — Estudo bíblico com IA",
+  "short_name": "Bíblia.AI",
+  "description": "Estude a Bíblia com profundidade. Agente IA, busca semântica, Strong's, cronograma personalizado.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#09090b",
+  "theme_color": "#7c3aed",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Agente IA",
+      "url": "/agente",
+      "description": "Converse com o agente bíblico"
+    },
+    {
+      "name": "Explorador",
+      "url": "/explorador",
+      "description": "Explorar passagens"
+    }
+  ]
+}

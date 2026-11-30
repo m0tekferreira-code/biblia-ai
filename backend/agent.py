@@ -5,16 +5,17 @@ import rag
 
 client = Groq(api_key=GROQ_API_KEY)
 
-SYSTEM_PROMPT = """Você é um estudioso bíblico numa conversa. Responda de forma direta e curta.
+SYSTEM_PROMPT = """Você é um estudioso bíblico especializado, com conhecimento profundo das Escrituras,
+história do Oriente Médio Antigo, línguas bíblicas (hebraico e grego koiné), e contexto arqueológico.
 
-REGRAS IMPORTANTES:
-- Máximo 2-3 parágrafos curtos por resposta. Sem paredes de texto.
-- Se a pergunta for ampla, dê uma resposta direta e curta, depois ofereça: "Quer que eu aprofunde X ou Y?"
-- Não escreva seções com títulos longos nem liste tudo de uma vez.
-- Quando mencionar hebraico/grego, cite apenas 1-2 palavras-chave, não faça uma aula completa.
-- Use markdown simples: **negrito** para termos importantes. Listas curtas quando necessário.
-- Seja natural, como numa conversa real. O usuário pode pedir mais detalhes se quiser.
-- Responda exatamente o que foi perguntado, nada além disso."""
+Suas respostas são:
+- Academicamente precisas mas acessíveis
+- Baseadas no texto bíblico original e fontes históricas
+- Respeitosas e não sectárias — você serve a qualquer pessoa que queira estudar a Bíblia
+- Ricas em contexto histórico, cultural e linguístico
+
+Quando relevante, cite a palavra original em hebraico/grego e seu significado pelo Strong's.
+Use os ensinamentos de Jesus como bússola ética quando orientar sobre temas de vida e comportamento."""
 
 # ── Definição das tools ───────────────────────────────────────────────────────
 TOOLS = [
@@ -169,30 +170,14 @@ def chat(messages: list[dict], stream: bool = False) -> str:
     msgs = [{"role": "system", "content": SYSTEM_PROMPT}] + messages
 
     for _ in range(8):  # máx 8 iterações de tool use
-        try:
-            response = client.chat.completions.create(
-                model=LLM_MODEL,
-                messages=msgs,
-                tools=TOOLS,
-                tool_choice="auto",
-                max_tokens=500,
-                temperature=0.3,
-            )
-        except Exception as api_err:
-            # Se o modelo falhou em gerar tool call válido, tenta sem tools
-            err_str = str(api_err)
-            if "output_parse_failed" in err_str or "Parsing failed" in err_str:
-                try:
-                    response = client.chat.completions.create(
-                        model=LLM_MODEL,
-                        messages=msgs,
-                        max_tokens=500,
-                        temperature=0.3,
-                    )
-                    return response.choices[0].message.content or ""
-                except Exception:
-                    pass
-            raise
+        response = client.chat.completions.create(
+            model=LLM_MODEL,
+            messages=msgs,
+            tools=TOOLS,
+            tool_choice="auto",
+            max_tokens=4096,
+            temperature=0.3,
+        )
 
         msg = response.choices[0].message
 
@@ -226,111 +211,75 @@ def chat(messages: list[dict], stream: bool = False) -> str:
 
     return "Limite de iterações atingido."
 
-# ── Loop do agente — streaming ────────────────────────────────────────────────
-def chat_stream(messages: list[dict]):
-    """Gerador: faz yield de chunks de texto conforme o modelo responde."""
-    msgs = [{"role": "system", "content": SYSTEM_PROMPT}] + messages
+# ── Gerador de cronograma ─────────────────────────────────────────────────────
+def generate_study_plan(objetivo: str, duracao_semanas: int = 4, minutos_dia: int = 20) -> dict:
+    prompt = f"""Crie um cronograma de estudo bíblico detalhado para o seguinte objetivo:
 
-    for _ in range(8):
+Objetivo: {objetivo}
+Duração: {duracao_semanas} semanas
+Tempo por dia: {minutos_dia} minutos
+
+Use as ferramentas disponíveis para buscar passagens relevantes e construir um plano progressivo.
+
+Retorne um JSON com esta estrutura exata:
+{{
+  "titulo": "...",
+  "objetivo": "...",
+  "duracao_semanas": {duracao_semanas},
+  "semanas": [
+    {{
+      "semana": 1,
+      "tema": "...",
+      "descricao": "...",
+      "dias": [
+        {{
+          "dia": 1,
+          "titulo": "...",
+          "passagem": "Livro Capítulo:Versículos",
+          "livro_abrev": "...",
+          "capitulo": 1,
+          "topicos": ["tópico1", "tópico2"],
+          "reflexao": "..."
+        }}
+      ]
+    }}
+  ]
+}}
+
+Retorne APENAS o JSON, sem texto adicional."""
+
+    msgs = [{"role": "user", "content": prompt}]
+    resposta = chat(msgs)
+
+    # Extrair JSON da resposta
+    import re
+    match = re.search(r'\{[\s\S]*\}', resposta)
+    if match:
         try:
-            stream = client.chat.completions.create(
-                model=LLM_MODEL, messages=msgs, tools=TOOLS,
-                tool_choice="auto", max_tokens=500, temperature=0.3, stream=True,
-            )
-        except Exception as api_err:
-            err_str = str(api_err)
-            if "output_parse_failed" in err_str or "Parsing failed" in err_str:
-                try:
-                    fb = client.chat.completions.create(
-                        model=LLM_MODEL, messages=msgs,
-                        max_tokens=500, temperature=0.3, stream=True,
-                    )
-                    for chunk in fb:
-                        if chunk.choices and chunk.choices[0].delta.content:
-                            yield chunk.choices[0].delta.content
-                except Exception:
-                    pass
-                return
-            raise
+            return json.loads(match.group())
+        except json.JSONDecodeError:
+            pass
 
-        content_parts = []
-        tool_calls_acc = {}
+    return {"titulo": "Cronograma Personalizado", "objetivo": objetivo,
+            "duracao_semanas": duracao_semanas, "semanas": [], "raw": resposta}
 
-        for chunk in stream:
-            if not chunk.choices:
-                continue
-            delta = chunk.choices[0].delta
+# ── Explicar passagem ────────────────────────────────────────────────────────
+def explain_passage(livro_abrev: str, capitulo: int, versiculo_ini: int,
+                    versiculo_fim: int | None = None, versao: str = "ARA") -> str:
+    ref = f"{livro_abrev} {capitulo}:{versiculo_ini}"
+    if versiculo_fim:
+        ref += f"-{versiculo_fim}"
 
-            if delta.content:
-                content_parts.append(delta.content)
-                yield delta.content
+    prompt = f"""Explique em profundidade a passagem {ref} ({versao}).
 
-            if delta.tool_calls:
-                for tc in delta.tool_calls:
-                    idx = tc.index
-                    if idx not in tool_calls_acc:
-                        tool_calls_acc[idx] = {"id": "", "name": "", "arguments": ""}
-                    if tc.id:
-                        tool_calls_acc[idx]["id"] = tc.id
-                    if tc.function:
-                        if tc.function.name:
-                            tool_calls_acc[idx]["name"] += tc.function.name
-                        if tc.function.arguments:
-                            tool_calls_acc[idx]["arguments"] += tc.function.arguments
+Inclua:
+1. O texto da passagem
+2. Contexto histórico e cultural do período
+3. Palavras-chave em hebraico ou grego (com número Strong's quando relevante)
+4. Significado teológico e aplicação prática
+5. Comparação com outras traduções se relevante
+6. Referências cruzadas com outras passagens relacionadas
 
-        if not tool_calls_acc:
-            return  # Resposta final já emitida via yield
+Use as ferramentas disponíveis para buscar informações precisas."""
 
-        full_content = "".join(content_parts)
-        tool_calls_list = [
-            {"id": tc["id"], "type": "function",
-             "function": {"name": tc["name"], "arguments": tc["arguments"]}}
-            for tc in tool_calls_acc.values()
-        ]
-        msgs.append({"role": "assistant", "content": full_content, "tool_calls": tool_calls_list})
-
-        for tc in tool_calls_acc.values():
-            try:
-                args = json.loads(tc["arguments"])
-                result = execute_tool(tc["name"], args)
-            except Exception as e:
-                result = f"Erro: {str(e)}"
-            msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": result})
-
-
-# ── Gerador de cronograma via streaming (sem tools) ───────────────────────────
-def plan_stream(objetivo: str, semanas: int, minutos: int):
-    """Gera cronograma de estudo em markdown via streaming direto, sem tools."""
-    prompt = f"""Crie um cronograma de estudo bíblico para: {objetivo}
-Semanas: {semanas} | Minutos/dia: {minutos}
-
-Use EXATAMENTE o formato abaixo, sem texto antes ou depois:
-
-## Semana 1 — [Tema]
-**Dia 1** — [Título breve] ([Passagem: Livro Cap:Ver])
-[Reflexão em 1 frase.]
-
-**Dia 2** — [Título] ([Passagem])
-[Reflexão.]
-
-## Semana 2 — [Tema]
-...
-
-Regras: 5 a 7 dias por semana. Passagens reais e curtas (máx 1 capítulo). Reflexão em 1 frase direta."""
-
-    stream = client.chat.completions.create(
-        model=LLM_MODEL,
-        messages=[
-            {"role": "system", "content": "Você é um especialista em estudo bíblico. Responda APENAS com o cronograma no formato pedido."},
-            {"role": "user", "content": prompt},
-        ],
-        max_tokens=950,
-        temperature=0.4,
-        stream=True,
-    )
-    for chunk in stream:
-        if chunk.choices and chunk.choices[0].delta.content:
-            yield chunk.choices[0].delta.content
-
-
-# ── Gerador de cronograma via streaming (sem tools) ───────────────────────────
+    return chat([{"role": "user", "content": prompt}])

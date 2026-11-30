@@ -1,9 +1,7 @@
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional
-import json
 import rag
 import agent
 
@@ -111,30 +109,6 @@ def chat(req: ChatRequest):
     response = agent.chat(messages)
     return {"response": response}
 
-# ── Chat com streaming (SSE) ──────────────────────────────────────────────────
-@app.post("/api/chat/stream")
-async def chat_stream(req: ChatRequest):
-    messages = [{"role": m.role, "content": m.content} for m in req.messages]
-
-    async def generate():
-        sep = chr(10) * 2
-        try:
-            for chunk in agent.chat_stream(messages):
-                yield "data: " + json.dumps({"t": chunk}) + sep
-        except Exception as e:
-            yield "data: " + json.dumps({"e": str(e)}) + sep
-        yield "data: [DONE]" + sep
-
-    return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
-    )
-
 # ── Explicar passagem ─────────────────────────────────────────────────────────
 @app.post("/api/explain")
 def explain(req: ExplainRequest):
@@ -150,20 +124,17 @@ def study_plan(req: StudyPlanRequest):
     plan = agent.generate_study_plan(req.objetivo, req.duracao_semanas, req.minutos_dia)
     return plan
 
-# ── Cronograma via streaming (SSE) ───────────────────────────────────────────
-@app.post("/api/study-plan/stream")
-async def study_plan_stream(req: StudyPlanRequest):
-    async def generate():
-        sep = chr(10) * 2
-        try:
-            for chunk in agent.plan_stream(req.objetivo, req.duracao_semanas, req.minutos_dia):
-                yield "data: " + json.dumps({"t": chunk}) + sep
-        except Exception as e:
-            yield "data: " + json.dumps({"e": str(e)}) + sep
-        yield "data: [DONE]" + sep
-
-    return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
-    )
+# ── Info do MCP server ────────────────────────────────────────────────────────
+@app.get("/api/mcp-info")
+def mcp_info():
+    return {
+        "name": "biblia-ai",
+        "description": "MCP Server com tools bíblicas — versículos, busca semântica, contexto histórico, Strong's",
+        "transport": "stdio",
+        "command": "python3 /opt/biblia-ai/backend/mcp_server.py",
+        "tools": [
+            "get_verse", "search_bible", "compare_translations",
+            "get_historical_context", "lookup_strongs", "search_strongs",
+            "get_chapter", "list_books"
+        ]
+    }

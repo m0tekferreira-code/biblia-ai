@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Send, Loader2, MessageSquare, Sparkles, Plus, Trash2 } from 'lucide-react'
+import { Send, Loader2, MessageSquare, Sparkles, Plus, Trash2, History, X } from 'lucide-react'
 import Markdown from 'react-markdown'
 import { chatStream } from '../api'
 
@@ -73,13 +73,14 @@ function Msg({ role, content, streaming }) {
 
 // ── Página principal ──────────────────────────────────────────────────────────
 export default function Agente() {
-  const [history,    setHistory]    = useState(() => loadHistory())
-  const [currentId,  setCurrentId]  = useState(null)
-  const [messages,   setMessages]   = useState([])
-  const [input,      setInput]      = useState('')
-  const [loading,    setLoading]    = useState(false)
-  const [streaming,  setStreaming]  = useState(false)
-  const [hoveredId,  setHoveredId]  = useState(null)
+  const [history,      setHistory]      = useState(() => loadHistory())
+  const [currentId,    setCurrentId]    = useState(null)
+  const [messages,     setMessages]     = useState([])
+  const [input,        setInput]        = useState('')
+  const [loading,      setLoading]      = useState(false)
+  const [streaming,    setStreaming]     = useState(false)
+  const [hoveredId,    setHoveredId]    = useState(null)
+  const [showHistory,  setShowHistory]  = useState(false)  // drawer mobile
 
   const bottomRef      = useRef(null)
   const inputRef       = useRef(null)
@@ -249,10 +250,52 @@ export default function Agente() {
   const sortedHistory = [...history].sort((a, b) => b.updatedAt - a.updatedAt)
 
   return (
-    <div className="flex h-full bg-gray-50 dark:bg-zinc-950 overflow-hidden">
+    <div className="flex flex-col flex-1 md:flex-row md:h-full md:overflow-hidden bg-gray-50 dark:bg-zinc-950">
 
-      {/* ── Painel de histórico ── */}
-      <div className="w-56 shrink-0 flex flex-col border-r border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
+      {/* ── Drawer de histórico (mobile overlay) ── */}
+      {showHistory && (
+        <div className="md:hidden fixed inset-0 z-50 flex">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setShowHistory(false)} />
+          <div className="relative w-72 max-w-[85vw] flex flex-col bg-white dark:bg-zinc-950 border-r border-gray-200 dark:border-zinc-800 h-full z-10">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-zinc-800">
+              <span className="text-sm font-semibold text-gray-900 dark:text-white">Conversas</span>
+              <button onClick={() => setShowHistory(false)} className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-zinc-800">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 border-b border-gray-100 dark:border-zinc-800">
+              <button onClick={() => { startNew(); setShowHistory(false) }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium gradient-bg text-white">
+                <Plus className="w-4 h-4" /> Nova conversa
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto py-2">
+              {sortedHistory.length === 0 ? (
+                <div className="px-4 py-8 text-center">
+                  <MessageSquare className="w-6 h-6 text-gray-300 dark:text-zinc-700 mx-auto mb-2" />
+                  <p className="text-xs text-gray-400 dark:text-zinc-600">Nenhuma conversa ainda</p>
+                </div>
+              ) : (
+                sortedHistory.map(conv => (
+                  <div key={conv.id} onClick={() => { loadChat(conv.id); setShowHistory(false) }}
+                    className={`flex items-start gap-2 mx-2 px-3 py-2.5 rounded-xl cursor-pointer transition-colors ${
+                      currentId === conv.id ? 'bg-purple-50 dark:bg-purple-900/20' : 'hover:bg-gray-50 dark:hover:bg-zinc-800/60'
+                    }`}>
+                    <MessageSquare className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${currentId === conv.id ? 'text-purple-500' : 'text-gray-400'}`} />
+                    <div className="flex-1 min-w-0">
+                      <p className={`text-xs font-medium leading-snug truncate ${currentId === conv.id ? 'text-purple-700 dark:text-purple-300' : 'text-gray-700 dark:text-zinc-300'}`}>{conv.title}</p>
+                      <p className="text-[10px] text-gray-400 dark:text-zinc-600 mt-0.5">{formatDate(conv.updatedAt)}</p>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Painel de histórico (desktop sidebar) ── */}
+      <div className="hidden md:flex w-56 shrink-0 flex-col border-r border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
         <div className="p-3 border-b border-gray-100 dark:border-zinc-800">
           <button
             onClick={startNew}
@@ -315,18 +358,28 @@ export default function Agente() {
       {/* ── Área do chat ── */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Header */}
-        <div className="flex items-center gap-3 px-6 py-4 border-b border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shrink-0">
-          <div className="w-8 h-8 gradient-bg rounded-xl flex items-center justify-center">
+        <div className="flex items-center gap-3 px-4 md:px-6 py-3 md:py-4 border-b border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shrink-0">
+          {/* Botão de histórico — só no mobile */}
+          <button onClick={() => setShowHistory(true)}
+            className="md:hidden p-2 -ml-1 rounded-xl text-gray-400 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors">
+            <History className="w-5 h-5" />
+          </button>
+          <div className="w-8 h-8 gradient-bg rounded-xl flex items-center justify-center shrink-0">
             <Sparkles className="w-4 h-4 text-white" />
           </div>
-          <div>
+          <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold text-gray-900 dark:text-white leading-tight">Agente Bíblico</p>
-            <p className="text-xs text-gray-400 dark:text-zinc-500">Raciocina com os ensinamentos e consulta a Bíblia em tempo real</p>
+            <p className="text-xs text-gray-400 dark:text-zinc-500 truncate">Raciocina com os ensinamentos e consulta a Bíblia em tempo real</p>
           </div>
+          {/* Nova conversa — só no mobile */}
+          <button onClick={startNew}
+            className="md:hidden p-2 -mr-1 rounded-xl text-gray-400 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors">
+            <Plus className="w-5 h-5" />
+          </button>
         </div>
 
         {/* Messages */}
-        <div className="flex-1 overflow-auto px-6 py-6 space-y-4">
+        <div className="flex-1 overflow-auto px-4 md:px-6 py-4 md:py-6 space-y-4">
           {messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-center">
               <div className="w-14 h-14 gradient-bg rounded-2xl flex items-center justify-center mb-4">
@@ -378,8 +431,8 @@ export default function Agente() {
           <div ref={bottomRef} />
         </div>
 
-        {/* Input */}
-        <div className="px-6 py-4 border-t border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shrink-0">
+        {/* Input — sticky no mobile para ficar acima da bottom nav */}
+        <div className="sticky bottom-16 md:static px-4 md:px-6 py-3 md:py-4 border-t border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shrink-0">
           <form
             onSubmit={e => { e.preventDefault(); send() }}
             className="flex gap-2"

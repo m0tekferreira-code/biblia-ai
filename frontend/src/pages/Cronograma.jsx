@@ -287,7 +287,7 @@ export default function Cronograma() {
   const hasPlan = phase === 'done' && (weeks.length > 0 || rawText)
 
   return (
-    <div id="cronograma-root" className="max-w-2xl mx-auto px-6 py-8">
+    <div id="cronograma-root" className="max-w-2xl mx-auto px-4 py-5 md:px-6 md:py-8">
 
       {/* Cabeçalho — oculto na impressão */}
       <div className="mb-7 no-print">

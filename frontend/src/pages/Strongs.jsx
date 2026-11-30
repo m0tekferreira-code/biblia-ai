@@ -49,7 +49,7 @@ export default function Strongs() {
   const occurs   = result?.ocorrencias || result?.occurrences || ''
 
   return (
-    <div className="max-w-xl mx-auto px-6 py-8">
+    <div className="max-w-xl mx-auto px-4 py-5 md:px-6 md:py-8">
       <div className="mb-7">
         <h1 className="text-xl font-bold text-gray-900 dark:text-white mb-1">Concordância de Strong's</h1>
         <p className="text-sm text-gray-500 dark:text-zinc-400">
